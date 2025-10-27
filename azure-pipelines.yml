@@ -1,0 +1,324 @@
+trigger:
+  branches:
+    include:
+      - main
+      - develop
+  paths:
+    include:
+      - '**/*.postman_collection.json'
+      - '**/*.postman_environment.json'
+      - '**/*.json'
+
+pr:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - '**/*.postman_collection.json'
+      - '**/*.postman_environment.json'
+      - '**/*.json'
+
+schedules:
+- cron: "0 6 * * *"
+  displayName: Daily API Tests
+  branches:
+    include:
+    - main
+  always: true
+
+parameters:
+- name: testEnvironment
+  displayName: 'Test Environment'
+  type: string
+  default: 'production'
+  values:
+  - production
+  - staging
+  - development
+
+- name: testSuite
+  displayName: 'Test Suite to Execute'
+  type: string
+  default: 'all'
+  values:
+  - all
+  - user-management
+  - negative-tests
+  - schema-validation
+
+variables:
+  nodeVersion: '18'
+  newmanVersion: '6.0.0'
+  testTimestamp: $[format('{0:yyyyMMdd_HHmmss}', pipeline.startTime)]
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+stages:
+- stage: Setup
+  displayName: 'Setup Environment'
+  jobs:
+  - job: SetupEnvironment
+    displayName: 'Setup Test Environment'
+    steps:
+    - checkout: self
+      displayName: 'Checkout repository'
+      
+    - task: NodeTool@0
+      displayName: 'Install Node.js'
+      inputs:
+        versionSpec: '$(nodeVersion)'
+        
+    - script: |
+        echo "📦 Installing Newman and reporters..."
+        npm install -g newman@$(newmanVersion)
+        npm install -g newman-reporter-html
+        npm install -g newman-reporter-htmlextra
+        npm install -g newman-reporter-json-summary
+        
+        echo "Verifying installations..."
+        echo "Node version: $(node --version)"
+        echo "npm version: $(npm --version)"
+        echo "Newman version: $(newman --version)"
+      displayName: 'Install Newman and reporters'
+      
+    - script: |
+        echo "📁 Creating directories..."
+        mkdir -p reports
+        mkdir -p logs
+        mkdir -p artifacts
+        
+        echo "🔍 Validating test files..."
+        if [ ! -f "reqres-api-automation.postman_collection.json" ]; then
+          echo "❌ Main collection file not found!"
+          exit 1
+        fi
+        
+        if [ ! -f "reqres-environment.postman_environment.json" ]; then
+          echo "❌ Environment file not found!"
+          exit 1
+        fi
+        
+        echo "✅ All required files validated"
+      displayName: 'Prepare test environment'
+
+- stage: APITests
+  displayName: 'API Tests Execution'
+  dependsOn: Setup
+  jobs:
+  - job: UserManagementTests
+    displayName: 'User Management CRUD Tests'
+    condition: or(eq('${{ parameters.testSuite }}', 'all'), eq('${{ parameters.testSuite }}', 'user-management'))
+    steps:
+    - task: NodeTool@0
+      inputs:
+        versionSpec: '$(nodeVersion)'
+        
+    - script: |
+        npm install -g newman@$(newmanVersion)
+        npm install -g newman-reporter-html
+        npm install -g newman-reporter-htmlextra
+        npm install -g newman-reporter-json-summary
+      displayName: 'Install Newman'
+      
+    - script: |
+        echo "🧪 Running User Management Tests..."
+        newman run reqres-api-automation.postman_collection.json \
+          -e reqres-environment.postman_environment.json \
+          --folder "User Management" \
+          --reporters cli,html,htmlextra,json,json-summary \
+          --reporter-html-export reports/user-management-report-$(testTimestamp).html \
+          --reporter-htmlextra-export reports/user-management-detailed-$(testTimestamp).html \
+          --reporter-json-export reports/user-management-results-$(testTimestamp).json \
+          --reporter-json-summary-export reports/user-management-summary-$(testTimestamp).json \
+          --timeout 15000 \
+          --verbose
+      displayName: 'Execute User Management Tests'
+      continueOnError: true
+      
+    - task: PublishTestResults@2
+      displayName: 'Publish User Management Test Results'
+      inputs:
+        testResultsFormat: 'JUnit'
+        testResultsFiles: 'reports/user-management-results-$(testTimestamp).json'
+        testRunTitle: 'User Management API Tests'
+        
+    - task: PublishHtmlReport@1
+      displayName: 'Publish User Management HTML Report'
+      inputs:
+        reportDir: 'reports'
+        tabName: 'User Management Tests'
+
+  - job: AllUserIDsTests
+    displayName: 'All User IDs Tests'
+    condition: or(eq('${{ parameters.testSuite }}', 'all'), eq('${{ parameters.testSuite }}', 'user-management'))
+    steps:
+    - task: NodeTool@0
+      inputs:
+        versionSpec: '$(nodeVersion)'
+        
+    - script: |
+        npm install -g newman@$(newmanVersion)
+        npm install -g newman-reporter-html
+        npm install -g newman-reporter-htmlextra
+        npm install -g newman-reporter-json-summary
+      displayName: 'Install Newman'
+      
+    - script: |
+        echo "🔢 Running All User IDs Tests..."
+        newman run test-all-user-ids.postman_collection.json \
+          -e reqres-environment.postman_environment.json \
+          -d all-user-ids.json \
+          --reporters cli,html,htmlextra,json,json-summary \
+          --reporter-html-export reports/all-user-ids-report-$(testTimestamp).html \
+          --reporter-htmlextra-export reports/all-user-ids-detailed-$(testTimestamp).html \
+          --reporter-json-export reports/all-user-ids-results-$(testTimestamp).json \
+          --reporter-json-summary-export reports/all-user-ids-summary-$(testTimestamp).json \
+          --timeout 15000 \
+          --verbose
+      displayName: 'Execute All User IDs Tests'
+      continueOnError: true
+      
+    - task: PublishTestResults@2
+      displayName: 'Publish All User IDs Test Results'
+      inputs:
+        testResultsFormat: 'JUnit'
+        testResultsFiles: 'reports/all-user-ids-results-$(testTimestamp).json'
+        testRunTitle: 'All User IDs API Tests'
+
+  - job: NegativeTests
+    displayName: 'Negative Test Cases'
+    condition: or(eq('${{ parameters.testSuite }}', 'all'), eq('${{ parameters.testSuite }}', 'negative-tests'))
+    steps:
+    - task: NodeTool@0
+      inputs:
+        versionSpec: '$(nodeVersion)'
+        
+    - script: |
+        npm install -g newman@$(newmanVersion)
+        npm install -g newman-reporter-html
+        npm install -g newman-reporter-htmlextra
+        npm install -g newman-reporter-json-summary
+      displayName: 'Install Newman'
+      
+    - script: |
+        echo "⚠️ Running Negative Test Cases..."
+        newman run reqres-api-automation.postman_collection.json \
+          -e reqres-environment.postman_environment.json \
+          --folder "Negative Test Cases" \
+          --reporters cli,html,htmlextra,json,json-summary \
+          --reporter-html-export reports/negative-tests-report-$(testTimestamp).html \
+          --reporter-htmlextra-export reports/negative-tests-detailed-$(testTimestamp).html \
+          --reporter-json-export reports/negative-tests-results-$(testTimestamp).json \
+          --reporter-json-summary-export reports/negative-tests-summary-$(testTimestamp).json \
+          --timeout 15000 \
+          --verbose
+      displayName: 'Execute Negative Test Cases'
+      continueOnError: true
+      
+    - task: PublishTestResults@2
+      displayName: 'Publish Negative Test Results'
+      inputs:
+        testResultsFormat: 'JUnit'
+        testResultsFiles: 'reports/negative-tests-results-$(testTimestamp).json'
+        testRunTitle: 'Negative Test Cases'
+
+  - job: SchemaValidationTests
+    displayName: 'Schema Validation Tests'
+    condition: or(eq('${{ parameters.testSuite }}', 'all'), eq('${{ parameters.testSuite }}', 'schema-validation'))
+    steps:
+    - task: NodeTool@0
+      inputs:
+        versionSpec: '$(nodeVersion)'
+        
+    - script: |
+        npm install -g newman@$(newmanVersion)
+        npm install -g newman-reporter-html
+        npm install -g newman-reporter-htmlextra
+        npm install -g newman-reporter-json-summary
+      displayName: 'Install Newman'
+      
+    - script: |
+        echo "🔍 Running Schema Validation Tests..."
+        newman run reqres-api-automation.postman_collection.json \
+          -e reqres-environment.postman_environment.json \
+          --reporters cli,html,htmlextra,json,json-summary \
+          --reporter-html-export reports/schema-validation-report-$(testTimestamp).html \
+          --reporter-htmlextra-export reports/schema-validation-detailed-$(testTimestamp).html \
+          --reporter-json-export reports/schema-validation-results-$(testTimestamp).json \
+          --reporter-json-summary-export reports/schema-validation-summary-$(testTimestamp).json \
+          --timeout 15000 \
+          --verbose
+      displayName: 'Execute Schema Validation Tests'
+      continueOnError: true
+      
+    - task: PublishTestResults@2
+      displayName: 'Publish Schema Validation Test Results'
+      inputs:
+        testResultsFormat: 'JUnit'
+        testResultsFiles: 'reports/schema-validation-results-$(testTimestamp).json'
+        testRunTitle: 'Schema Validation Tests'
+
+- stage: Reporting
+  displayName: 'Test Reporting'
+  dependsOn: APITests
+  condition: always()
+  jobs:
+  - job: GenerateReports
+    displayName: 'Generate Combined Reports'
+    steps:
+    - download: current
+      displayName: 'Download artifacts'
+      
+    - script: |
+        echo "📊 Generating combined test report..."
+        
+        # Create combined summary
+        echo "# 🧪 API Test Execution Summary" > combined-report.md
+        echo "" >> combined-report.md
+        echo "**Pipeline:** $(Build.DefinitionName)" >> combined-report.md
+        echo "**Build:** $(Build.BuildNumber)" >> combined-report.md
+        echo "**Date:** $(date)" >> combined-report.md
+        echo "**Environment:** ${{ parameters.testEnvironment }}" >> combined-report.md
+        echo "**Test Suite:** ${{ parameters.testSuite }}" >> combined-report.md
+        echo "**Branch:** $(Build.SourceBranchName)" >> combined-report.md
+        echo "**Commit:** $(Build.SourceVersion)" >> combined-report.md
+        echo "" >> combined-report.md
+        
+        echo "## 📈 Test Results" >> combined-report.md
+        echo "" >> combined-report.md
+        
+        # Process summary files if they exist
+        for summary_file in $(Pipeline.Workspace)/**/reports/*summary*.json; do
+          if [ -f "$summary_file" ]; then
+            echo "Processing: $summary_file"
+            # Extract test statistics (simplified - would need jq in real scenario)
+            echo "- Test suite: $(basename $summary_file)" >> combined-report.md
+          fi
+        done
+        
+        echo "" >> combined-report.md
+        echo "## 📁 Available Reports" >> combined-report.md
+        echo "" >> combined-report.md
+        
+        for report_file in $(Pipeline.Workspace)/**/reports/*.html; do
+          if [ -f "$report_file" ]; then
+            echo "- [$(basename "$report_file")]($report_file)" >> combined-report.md
+          fi
+        done
+        
+        cat combined-report.md
+      displayName: 'Generate combined report'
+      
+    - task: PublishBuildArtifacts@1
+      displayName: 'Publish all reports'
+      inputs:
+        pathToPublish: '$(Pipeline.Workspace)'
+        artifactName: 'api-test-reports'
+        
+    - task: PublishBuildArtifacts@1
+      displayName: 'Publish summary report'
+      inputs:
+        pathToPublish: 'combined-report.md'
+        artifactName: 'test-summary'

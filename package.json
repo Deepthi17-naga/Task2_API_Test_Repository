@@ -1,0 +1,38 @@
+{
+  "name": "reqres-api-automation",
+  "version": "1.0.0",
+  "description": "Automated API testing for Reqres.in using Postman and Newman",
+  "main": "index.js",
+  "scripts": {
+    "install-newman": "npm install -g newman newman-reporter-html",
+    "test": "newman run reqres-api-automation.postman_collection.json -e reqres-environment.postman_environment.json --reporters cli,html,json --reporter-html-export reports/test-report.html --reporter-json-export reports/test-results.json --timeout 10000",
+    "test-verbose": "newman run reqres-api-automation.postman_collection.json -e reqres-environment.postman_environment.json --reporters cli,html,json --reporter-html-export reports/detailed-report.html --reporter-json-export reports/detailed-results.json --verbose --timeout 15000",
+    "test-user-management": "newman run reqres-api-automation.postman_collection.json -e reqres-environment.postman_environment.json --folder \"User Management\" --reporters cli,html --reporter-html-export reports/user-management-report.html",
+    "test-negative": "newman run reqres-api-automation.postman_collection.json -e reqres-environment.postman_environment.json --folder \"Negative Test Cases\" --reporters cli,html --reporter-html-export reports/negative-tests-report.html",
+    "test-with-data": "newman run reqres-api-automation.postman_collection.json -e reqres-environment.postman_environment.json -d test-data.json --reporters cli,html,json --reporter-html-export reports/data-driven-report.html --reporter-json-export reports/data-driven-results.json",
+    "test-iterations": "newman run reqres-api-automation.postman_collection.json -e reqres-environment.postman_environment.json -n 3 --reporters cli,html --reporter-html-export reports/iteration-report.html",
+    "test-all-users": "newman run test-all-user-ids.postman_collection.json -e reqres-environment.postman_environment.json -d all-user-ids.json --reporters cli,html,json --reporter-html-export reports/all-users-report.html --reporter-json-export reports/all-users-results.json",
+    "test-all-users-iterations": "newman run reqres-api-automation.postman_collection.json -e reqres-environment.postman_environment.json --folder \"User Management\" -n 12 --reporters cli,html --reporter-html-export reports/all-iterations-report.html",
+    "test-schema-validation": "newman run reqres-api-automation.postman_collection.json -e reqres-environment.postman_environment.json --reporters cli,html,json --reporter-html-export reports/schema-validation-report.html --reporter-json-export reports/schema-validation-results.json --verbose",
+    "setup": "mkdir reports && mkdir logs",
+    "clean": "rm -rf reports/* logs/*"
+  },
+  "devDependencies": {
+    "newman": "^6.0.0",
+    "newman-reporter-html": "^1.0.5"
+  },
+  "keywords": [
+    "api-testing",
+    "postman",
+    "newman",
+    "automation",
+    "reqres",
+    "testing"
+  ],
+  "author": "API Test Automation Team",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/your-org/reqres-api-automation"
+  }
+}

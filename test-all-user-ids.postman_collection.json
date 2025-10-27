@@ -1,0 +1,144 @@
+{
+  "info": {
+    "name": "Test All User IDs (1-12)",
+    "description": "Dedicated collection to test GET requests for all user IDs from 1 to 12",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Get User ID {{user_id}}",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "// Use user_id from data file or set default",
+              "let userId = pm.iterationData.get('user_id') || pm.environment.get('current_user_id') || '1';",
+              "pm.environment.set('current_user_id', userId);",
+              "",
+              "console.log('🔍 Testing User ID:', userId);"
+            ],
+            "type": "text/javascript"
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const userId = pm.environment.get('current_user_id');",
+              "",
+              "pm.test(`User ID ${userId} - Status code is 200 OK`, function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "",
+              "pm.test(`User ID ${userId} - Response time is less than 2000ms`, function () {",
+              "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+              "});",
+              "",
+              "pm.test(`User ID ${userId} - Response has data wrapper`, function () {",
+              "    const responseJson = pm.response.json();",
+              "    pm.expect(responseJson).to.have.property('data');",
+              "    pm.expect(responseJson).to.have.property('support');",
+              "});",
+              "",
+              "pm.test(`User ID ${userId} - User data contains required fields`, function () {",
+              "    const responseJson = pm.response.json();",
+              "    const userData = responseJson.data;",
+              "    ",
+              "    pm.expect(userData).to.have.property('id');",
+              "    pm.expect(userData).to.have.property('email');",
+              "    pm.expect(userData).to.have.property('first_name');",
+              "    pm.expect(userData).to.have.property('last_name');",
+              "    pm.expect(userData).to.have.property('avatar');",
+              "});",
+              "",
+              "pm.test(`User ID ${userId} - User ID matches requested ID`, function () {",
+              "    const responseJson = pm.response.json();",
+              "    const expectedId = parseInt(userId);",
+              "    pm.expect(responseJson.data.id).to.eql(expectedId);",
+              "});",
+              "",
+              "pm.test(`User ID ${userId} - Email format is valid`, function () {",
+              "    const responseJson = pm.response.json();",
+              "    const email = responseJson.data.email;",
+              "    const emailRegex = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;",
+              "    pm.expect(email).to.match(emailRegex);",
+              "});",
+              "",
+              "pm.test(`User ID ${userId} - Avatar URL is valid`, function () {",
+              "    const responseJson = pm.response.json();",
+              "    const avatar = responseJson.data.avatar;",
+              "    pm.expect(avatar).to.include('https://');",
+              "});",
+              "",
+              "// Log successful user retrieval",
+              "if (pm.response.code === 200) {",
+              "    const userData = pm.response.json().data;",
+              "    console.log(`✅ User ID ${userId} - SUCCESS`);",
+              "    console.log(`   Name: ${userData.first_name} ${userData.last_name}`);",
+              "    console.log(`   Email: ${userData.email}`);",
+              "    console.log(`   Response Time: ${pm.response.responseTime}ms`);",
+              "} else {",
+              "    console.log(`❌ User ID ${userId} - FAILED - Status: ${pm.response.code}`);",
+              "}",
+              "",
+              "console.log('─'.repeat(50));"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/users/{{current_user_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["api", "users", "{{current_user_id}}"]
+        },
+        "description": "Get user by ID - tests all user IDs from 1 to 12"
+      }
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "exec": [
+          "// Global pre-request script",
+          "if (!pm.environment.get('base_url')) {",
+          "    pm.environment.set('base_url', 'https://reqres.in');",
+          "}",
+          "",
+          "console.log('🚀 Starting test for User ID:', pm.iterationData.get('user_id') || pm.environment.get('current_user_id'));"
+        ],
+        "type": "text/javascript"
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "exec": [
+          "// Global post-request script",
+          "const userId = pm.environment.get('current_user_id');",
+          "const currentIteration = pm.info.iteration + 1;",
+          "const totalIterations = pm.info.iterationCount;",
+          "",
+          "console.log(`📊 Progress: ${currentIteration}/${totalIterations} - User ID ${userId} completed`);",
+          "",
+          "if (currentIteration === totalIterations) {",
+          "    console.log('🎉 All user IDs (1-12) have been tested!');",
+          "}"
+        ],
+        "type": "text/javascript"
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://reqres.in",
+      "type": "string"
+    }
+  ]
+}

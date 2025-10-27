@@ -1,0 +1,158 @@
+version: '3.8'
+
+services:
+  # Main API testing service
+  api-tests:
+    build:
+      context: .
+      target: production
+    container_name: reqres-api-tests
+    environment:
+      - TEST_ENVIRONMENT=${TEST_ENVIRONMENT:-production}
+      - TEST_SUITE=${TEST_SUITE:-all}
+      - BUILD_NUMBER=${BUILD_NUMBER:-local}
+    volumes:
+      - ./reports:/app/reports
+      - ./logs:/app/logs
+    networks:
+      - api-test-network
+    restart: "no"
+
+  # Development/debug service
+  api-tests-dev:
+    build:
+      context: .
+      target: development
+    container_name: reqres-api-tests-dev
+    environment:
+      - TEST_ENVIRONMENT=${TEST_ENVIRONMENT:-development}
+      - TEST_SUITE=${TEST_SUITE:-all}
+    volumes:
+      - ./reports:/app/reports
+      - ./logs:/app/logs
+      - .:/app/source:ro
+    networks:
+      - api-test-network
+    restart: "no"
+    command: ["./debug-tests.sh"]
+
+  # CI/CD optimized service
+  api-tests-ci:
+    build:
+      context: .
+      target: ci
+    container_name: reqres-api-tests-ci
+    environment:
+      - TEST_ENVIRONMENT=${TEST_ENVIRONMENT:-production}
+      - TEST_SUITE=${TEST_SUITE:-all}
+      - BUILD_NUMBER=${BUILD_NUMBER:-ci-local}
+      - CI=true
+    volumes:
+      - ./reports:/app/reports
+      - ./logs:/app/logs
+    networks:
+      - api-test-network
+    restart: "no"
+
+  # User Management specific tests
+  user-management-tests:
+    build:
+      context: .
+      target: production
+    container_name: user-management-tests
+    environment:
+      - TEST_ENVIRONMENT=${TEST_ENVIRONMENT:-production}
+      - TEST_SUITE=user-management
+    volumes:
+      - ./reports:/app/reports
+    networks:
+      - api-test-network
+    restart: "no"
+
+  # All User IDs tests
+  all-user-ids-tests:
+    build:
+      context: .
+      target: production
+    container_name: all-user-ids-tests
+    environment:
+      - TEST_ENVIRONMENT=${TEST_ENVIRONMENT:-production}
+      - TEST_SUITE=all-user-ids
+    volumes:
+      - ./reports:/app/reports
+    networks:
+      - api-test-network
+    restart: "no"
+
+  # Negative tests
+  negative-tests:
+    build:
+      context: .
+      target: production
+    container_name: negative-tests
+    environment:
+      - TEST_ENVIRONMENT=${TEST_ENVIRONMENT:-production}
+      - TEST_SUITE=negative-tests
+    volumes:
+      - ./reports:/app/reports
+    networks:
+      - api-test-network
+    restart: "no"
+
+  # Schema validation tests
+  schema-validation-tests:
+    build:
+      context: .
+      target: production
+    container_name: schema-validation-tests
+    environment:
+      - TEST_ENVIRONMENT=${TEST_ENVIRONMENT:-production}
+      - TEST_SUITE=schema-validation
+    volumes:
+      - ./reports:/app/reports
+    networks:
+      - api-test-network
+    restart: "no"
+
+  # Report aggregation service
+  report-aggregator:
+    build:
+      context: .
+      target: ci
+    container_name: report-aggregator
+    environment:
+      - TEST_ENVIRONMENT=${TEST_ENVIRONMENT:-production}
+      - BUILD_NUMBER=${BUILD_NUMBER:-local}
+    volumes:
+      - ./reports:/app/reports
+    networks:
+      - api-test-network
+    restart: "no"
+    command: ["./generate-ci-report.sh"]
+    depends_on:
+      - api-tests
+
+  # Web server to serve reports (optional)
+  report-server:
+    image: nginx:alpine
+    container_name: api-test-reports-server
+    ports:
+      - "8080:80"
+    volumes:
+      - ./reports:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      - api-test-network
+    restart: unless-stopped
+    profiles:
+      - web
+
+networks:
+  api-test-network:
+    driver: bridge
+
+volumes:
+  reports-volume:
+    driver: local
+  logs-volume:
+    driver: local

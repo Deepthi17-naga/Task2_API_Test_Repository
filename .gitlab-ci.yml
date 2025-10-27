@@ -1,0 +1,327 @@
+stages:
+  - validate
+  - test
+  - report
+
+variables:
+  NODE_VERSION: "18"
+  NEWMAN_VERSION: "6.0.0"
+  TEST_TIMESTAMP: $(date +%Y%m%d_%H%M%S)
+
+# Cache dependencies
+cache:
+  paths:
+    - node_modules/
+
+before_script:
+  - echo "🚀 Setting up API test environment..."
+  - echo "Node version target: $NODE_VERSION"
+  - echo "Newman version: $NEWMAN_VERSION"
+
+# Validate test files
+validate_test_files:
+  stage: validate
+  image: node:18-alpine
+  script:
+    - echo "🔍 Validating test files..."
+    - |
+      if [ ! -f "reqres-api-automation.postman_collection.json" ]; then
+        echo "❌ Main collection file not found!"
+        exit 1
+      fi
+    - |
+      if [ ! -f "reqres-environment.postman_environment.json" ]; then
+        echo "❌ Environment file not found!" 
+        exit 1
+      fi
+    - |
+      if [ ! -f "test-all-user-ids.postman_collection.json" ]; then
+        echo "❌ User IDs collection file not found!"
+        exit 1
+      fi
+    - |
+      if [ ! -f "all-user-ids.json" ]; then
+        echo "❌ Test data file not found!"
+        exit 1
+      fi
+    - echo "✅ All required files validated"
+  only:
+    - main
+    - develop
+    - merge_requests
+
+# Install dependencies
+setup_environment:
+  stage: validate
+  image: node:18-alpine
+  script:
+    - echo "📦 Installing Newman and reporters..."
+    - npm install -g newman@$NEWMAN_VERSION
+    - npm install -g newman-reporter-html
+    - npm install -g newman-reporter-htmlextra
+    - npm install -g newman-reporter-json-summary
+    - echo "✅ Dependencies installed"
+    - newman --version
+  artifacts:
+    expire_in: 1 hour
+    paths:
+      - node_modules/
+
+# User Management Tests
+user_management_tests:
+  stage: test
+  image: node:18-alpine
+  dependencies:
+    - setup_environment
+    - validate_test_files
+  script:
+    - echo "🧪 Running User Management Tests..."
+    - npm install -g newman@$NEWMAN_VERSION newman-reporter-html newman-reporter-htmlextra newman-reporter-json-summary
+    - mkdir -p reports logs
+    - |
+      newman run reqres-api-automation.postman_collection.json \
+        -e reqres-environment.postman_environment.json \
+        --folder "User Management" \
+        --reporters cli,html,htmlextra,json,json-summary \
+        --reporter-html-export reports/user-management-report-$CI_PIPELINE_ID.html \
+        --reporter-htmlextra-export reports/user-management-detailed-$CI_PIPELINE_ID.html \
+        --reporter-json-export reports/user-management-results-$CI_PIPELINE_ID.json \
+        --reporter-json-summary-export reports/user-management-summary-$CI_PIPELINE_ID.json \
+        --timeout 15000 \
+        --verbose || echo "User Management tests failed"
+  artifacts:
+    expire_in: 1 week
+    paths:
+      - reports/
+    reports:
+      junit: reports/user-management-results-*.json
+  only:
+    - main
+    - develop
+    - merge_requests
+  when: on_success
+
+# All User IDs Tests  
+all_user_ids_tests:
+  stage: test
+  image: node:18-alpine
+  dependencies:
+    - setup_environment
+    - validate_test_files
+  script:
+    - echo "🔢 Running All User IDs Tests..."
+    - npm install -g newman@$NEWMAN_VERSION newman-reporter-html newman-reporter-htmlextra newman-reporter-json-summary
+    - mkdir -p reports logs
+    - |
+      newman run test-all-user-ids.postman_collection.json \
+        -e reqres-environment.postman_environment.json \
+        -d all-user-ids.json \
+        --reporters cli,html,htmlextra,json,json-summary \
+        --reporter-html-export reports/all-user-ids-report-$CI_PIPELINE_ID.html \
+        --reporter-htmlextra-export reports/all-user-ids-detailed-$CI_PIPELINE_ID.html \
+        --reporter-json-export reports/all-user-ids-results-$CI_PIPELINE_ID.json \
+        --reporter-json-summary-export reports/all-user-ids-summary-$CI_PIPELINE_ID.json \
+        --timeout 15000 \
+        --verbose || echo "All User IDs tests failed"
+  artifacts:
+    expire_in: 1 week
+    paths:
+      - reports/
+    reports:
+      junit: reports/all-user-ids-results-*.json
+  only:
+    - main
+    - develop
+    - merge_requests
+  when: on_success
+
+# Negative Test Cases
+negative_test_cases:
+  stage: test
+  image: node:18-alpine
+  dependencies:
+    - setup_environment
+    - validate_test_files
+  script:
+    - echo "⚠️ Running Negative Test Cases..."
+    - npm install -g newman@$NEWMAN_VERSION newman-reporter-html newman-reporter-htmlextra newman-reporter-json-summary
+    - mkdir -p reports logs
+    - |
+      newman run reqres-api-automation.postman_collection.json \
+        -e reqres-environment.postman_environment.json \
+        --folder "Negative Test Cases" \
+        --reporters cli,html,htmlextra,json,json-summary \
+        --reporter-html-export reports/negative-tests-report-$CI_PIPELINE_ID.html \
+        --reporter-htmlextra-export reports/negative-tests-detailed-$CI_PIPELINE_ID.html \
+        --reporter-json-export reports/negative-tests-results-$CI_PIPELINE_ID.json \
+        --reporter-json-summary-export reports/negative-tests-summary-$CI_PIPELINE_ID.json \
+        --timeout 15000 \
+        --verbose || echo "Negative tests failed"
+  artifacts:
+    expire_in: 1 week
+    paths:
+      - reports/
+    reports:
+      junit: reports/negative-tests-results-*.json
+  only:
+    - main
+    - develop
+    - merge_requests
+  when: on_success
+
+# Schema Validation Tests
+schema_validation_tests:
+  stage: test
+  image: node:18-alpine
+  dependencies:
+    - setup_environment
+    - validate_test_files
+  script:
+    - echo "🔍 Running Schema Validation Tests..."
+    - npm install -g newman@$NEWMAN_VERSION newman-reporter-html newman-reporter-htmlextra newman-reporter-json-summary
+    - mkdir -p reports logs
+    - |
+      newman run reqres-api-automation.postman_collection.json \
+        -e reqres-environment.postman_environment.json \
+        --reporters cli,html,htmlextra,json,json-summary \
+        --reporter-html-export reports/schema-validation-report-$CI_PIPELINE_ID.html \
+        --reporter-htmlextra-export reports/schema-validation-detailed-$CI_PIPELINE_ID.html \
+        --reporter-json-export reports/schema-validation-results-$CI_PIPELINE_ID.json \
+        --reporter-json-summary-export reports/schema-validation-summary-$CI_PIPELINE_ID.json \
+        --timeout 15000 \
+        --verbose || echo "Schema validation tests failed"
+  artifacts:
+    expire_in: 1 week
+    paths:
+      - reports/
+    reports:
+      junit: reports/schema-validation-results-*.json
+  only:
+    - main
+    - develop
+    - merge_requests
+  when: on_success
+
+# Generate combined report
+generate_combined_report:
+  stage: report
+  image: node:18-alpine
+  dependencies:
+    - user_management_tests
+    - all_user_ids_tests
+    - negative_test_cases
+    - schema_validation_tests
+  script:
+    - echo "📊 Generating combined test report..."
+    - |
+      echo "# 🧪 API Test Execution Summary" > combined-report.md
+      echo "" >> combined-report.md
+      echo "**Pipeline:** $CI_PIPELINE_ID" >> combined-report.md
+      echo "**Project:** $CI_PROJECT_NAME" >> combined-report.md
+      echo "**Branch:** $CI_COMMIT_REF_NAME" >> combined-report.md
+      echo "**Commit:** $CI_COMMIT_SHA" >> combined-report.md
+      echo "**Date:** $(date)" >> combined-report.md
+      echo "**Job URL:** $CI_JOB_URL" >> combined-report.md
+      echo "" >> combined-report.md
+      
+      echo "## 📈 Test Suites Executed" >> combined-report.md
+      echo "" >> combined-report.md
+      
+      if [ -f "reports/user-management-summary-$CI_PIPELINE_ID.json" ]; then
+        echo "- ✅ User Management Tests" >> combined-report.md
+      else
+        echo "- ❌ User Management Tests" >> combined-report.md
+      fi
+      
+      if [ -f "reports/all-user-ids-summary-$CI_PIPELINE_ID.json" ]; then
+        echo "- ✅ All User IDs Tests" >> combined-report.md
+      else
+        echo "- ❌ All User IDs Tests" >> combined-report.md
+      fi
+      
+      if [ -f "reports/negative-tests-summary-$CI_PIPELINE_ID.json" ]; then
+        echo "- ✅ Negative Test Cases" >> combined-report.md
+      else
+        echo "- ❌ Negative Test Cases" >> combined-report.md
+      fi
+      
+      if [ -f "reports/schema-validation-summary-$CI_PIPELINE_ID.json" ]; then
+        echo "- ✅ Schema Validation Tests" >> combined-report.md
+      else
+        echo "- ❌ Schema Validation Tests" >> combined-report.md
+      fi
+      
+      echo "" >> combined-report.md
+      echo "## 📁 Generated Reports" >> combined-report.md
+      echo "" >> combined-report.md
+      
+      for file in reports/*.html; do
+        if [ -f "$file" ]; then
+          echo "- [$(basename "$file")]($CI_JOB_URL/artifacts/file/$file)" >> combined-report.md
+        fi
+      done
+      
+      cat combined-report.md
+  artifacts:
+    expire_in: 1 month
+    paths:
+      - reports/
+      - combined-report.md
+    expose_as: 'API Test Reports'
+  only:
+    - main
+    - develop
+    - merge_requests
+  when: always
+
+# Scheduled daily tests
+daily_api_tests:
+  stage: test
+  image: node:18-alpine
+  script:
+    - echo "⏰ Running scheduled daily API tests..."
+    - npm install -g newman@$NEWMAN_VERSION newman-reporter-html newman-reporter-htmlextra newman-reporter-json-summary
+    - mkdir -p reports logs
+    - |
+      # Run complete test suite
+      newman run reqres-api-automation.postman_collection.json \
+        -e reqres-environment.postman_environment.json \
+        --reporters cli,html,htmlextra,json,json-summary \
+        --reporter-html-export reports/daily-test-report-$(date +%Y%m%d).html \
+        --reporter-htmlextra-export reports/daily-test-detailed-$(date +%Y%m%d).html \
+        --reporter-json-export reports/daily-test-results-$(date +%Y%m%d).json \
+        --reporter-json-summary-export reports/daily-test-summary-$(date +%Y%m%d).json \
+        --timeout 15000 \
+        --verbose
+  artifacts:
+    expire_in: 1 month
+    paths:
+      - reports/
+  only:
+    variables:
+      - $CI_PIPELINE_SOURCE == "schedule"
+
+# Manual test execution
+manual_test_execution:
+  stage: test
+  image: node:18-alpine
+  script:
+    - echo "🎯 Running manual test execution..."
+    - npm install -g newman@$NEWMAN_VERSION newman-reporter-html newman-reporter-htmlextra newman-reporter-json-summary
+    - mkdir -p reports logs
+    - |
+      newman run reqres-api-automation.postman_collection.json \
+        -e reqres-environment.postman_environment.json \
+        --reporters cli,html,htmlextra,json,json-summary \
+        --reporter-html-export reports/manual-test-report-$CI_PIPELINE_ID.html \
+        --reporter-htmlextra-export reports/manual-test-detailed-$CI_PIPELINE_ID.html \
+        --reporter-json-export reports/manual-test-results-$CI_PIPELINE_ID.json \
+        --reporter-json-summary-export reports/manual-test-summary-$CI_PIPELINE_ID.json \
+        --timeout 15000 \
+        --verbose
+  artifacts:
+    expire_in: 1 week
+    paths:
+      - reports/
+  when: manual
+  allow_failure: false

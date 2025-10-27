@@ -1,0 +1,213 @@
+name: API Automation Tests
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    # Run tests daily at 6 AM UTC
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      test_environment:
+        description: 'Environment to test against'
+        required: true
+        default: 'production'
+        type: choice
+        options:
+        - production
+        - staging
+        - development
+
+env:
+  NODE_VERSION: '18'
+  NEWMAN_VERSION: '6.0.0'
+
+jobs:
+  api-tests:
+    runs-on: ubuntu-latest
+    
+    strategy:
+      matrix:
+        test-suite:
+          - name: "User Management CRUD"
+            folder: "User Management"
+            collection: "reqres-api-automation.postman_collection.json"
+          - name: "All User IDs (1-12)"
+            folder: ""
+            collection: "test-all-user-ids.postman_collection.json"
+          - name: "Negative Test Cases"
+            folder: "Negative Test Cases"
+            collection: "reqres-api-automation.postman_collection.json"
+    
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+        cache: 'npm'
+        
+    - name: Install dependencies
+      run: |
+        npm install -g newman@${{ env.NEWMAN_VERSION }}
+        npm install -g newman-reporter-html
+        npm install -g newman-reporter-htmlextra
+        npm install -g newman-reporter-json-summary
+        
+    - name: Create reports directory
+      run: |
+        mkdir -p reports
+        mkdir -p logs
+        
+    - name: Set environment variables
+      run: |
+        echo "TEST_TIMESTAMP=$(date +%Y%m%d_%H%M%S)" >> $GITHUB_ENV
+        echo "GITHUB_RUN_URL=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" >> $GITHUB_ENV
+        
+    - name: Run API Tests - ${{ matrix.test-suite.name }}
+      id: api-tests
+      run: |
+        echo "🚀 Running ${{ matrix.test-suite.name }} tests..."
+        
+        if [ "${{ matrix.test-suite.folder }}" != "" ]; then
+          FOLDER_PARAM="--folder \"${{ matrix.test-suite.folder }}\""
+        else
+          FOLDER_PARAM=""
+        fi
+        
+        if [ "${{ matrix.test-suite.collection }}" == "test-all-user-ids.postman_collection.json" ]; then
+          DATA_PARAM="-d all-user-ids.json"
+        else
+          DATA_PARAM=""
+        fi
+        
+        newman run ${{ matrix.test-suite.collection }} \
+          -e reqres-environment.postman_environment.json \
+          $DATA_PARAM \
+          $FOLDER_PARAM \
+          --reporters cli,html,htmlextra,json,json-summary \
+          --reporter-html-export reports/report-${{ matrix.test-suite.name }}-${{ env.TEST_TIMESTAMP }}.html \
+          --reporter-htmlextra-export reports/detailed-report-${{ matrix.test-suite.name }}-${{ env.TEST_TIMESTAMP }}.html \
+          --reporter-json-export reports/results-${{ matrix.test-suite.name }}-${{ env.TEST_TIMESTAMP }}.json \
+          --reporter-json-summary-export reports/summary-${{ matrix.test-suite.name }}-${{ env.TEST_TIMESTAMP }}.json \
+          --timeout 15000 \
+          --bail \
+          --verbose || echo "TEST_FAILED=true" >> $GITHUB_ENV
+          
+    - name: Upload test reports
+      uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: api-test-reports-${{ matrix.test-suite.name }}-${{ env.TEST_TIMESTAMP }}
+        path: |
+          reports/
+          logs/
+        retention-days: 30
+        
+    - name: Parse test results
+      if: always()
+      run: |
+        echo "📊 Parsing test results..."
+        
+        if [ -f "reports/summary-${{ matrix.test-suite.name }}-${{ env.TEST_TIMESTAMP }}.json" ]; then
+          TOTAL_TESTS=$(jq '.run.stats.tests.total' reports/summary-${{ matrix.test-suite.name }}-${{ env.TEST_TIMESTAMP }}.json)
+          FAILED_TESTS=$(jq '.run.stats.tests.failed' reports/summary-${{ matrix.test-suite.name }}-${{ env.TEST_TIMESTAMP }}.json)
+          PASSED_TESTS=$(jq '.run.stats.tests.passed' reports/summary-${{ matrix.test-suite.name }}-${{ env.TEST_TIMESTAMP }}.json)
+          AVG_RESPONSE_TIME=$(jq '.run.timings.responseAverage' reports/summary-${{ matrix.test-suite.name }}-${{ env.TEST_TIMESTAMP }}.json)
+          
+          echo "TOTAL_TESTS=$TOTAL_TESTS" >> $GITHUB_ENV
+          echo "FAILED_TESTS=$FAILED_TESTS" >> $GITHUB_ENV
+          echo "PASSED_TESTS=$PASSED_TESTS" >> $GITHUB_ENV
+          echo "AVG_RESPONSE_TIME=$AVG_RESPONSE_TIME" >> $GITHUB_ENV
+          
+          echo "📈 Test Results Summary:"
+          echo "   Total Tests: $TOTAL_TESTS"
+          echo "   Passed: $PASSED_TESTS"
+          echo "   Failed: $FAILED_TESTS"
+          echo "   Average Response Time: ${AVG_RESPONSE_TIME}ms"
+        fi
+        
+    - name: Comment PR with results
+      if: github.event_name == 'pull_request'
+      uses: actions/github-script@v7
+      with:
+        script: |
+          const testName = '${{ matrix.test-suite.name }}';
+          const totalTests = process.env.TOTAL_TESTS || 'N/A';
+          const passedTests = process.env.PASSED_TESTS || 'N/A';
+          const failedTests = process.env.FAILED_TESTS || 'N/A';
+          const avgResponseTime = process.env.AVG_RESPONSE_TIME || 'N/A';
+          const runUrl = process.env.GITHUB_RUN_URL;
+          
+          const comment = `## 🧪 API Test Results - ${testName}
+          
+          | Metric | Value |
+          |--------|-------|
+          | 📊 Total Tests | ${totalTests} |
+          | ✅ Passed | ${passedTests} |
+          | ❌ Failed | ${failedTests} |
+          | ⚡ Avg Response Time | ${avgResponseTime}ms |
+          
+          🔗 [View detailed results](${runUrl})
+          
+          ${failedTests > 0 ? '⚠️ Some tests failed. Please check the detailed report.' : '🎉 All tests passed!'}`;
+          
+          github.rest.issues.createComment({
+            issue_number: context.issue.number,
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            body: comment
+          });
+          
+    - name: Fail job if tests failed
+      if: env.TEST_FAILED == 'true'
+      run: |
+        echo "❌ API tests failed!"
+        exit 1
+        
+    - name: Success notification
+      if: success()
+      run: |
+        echo "✅ All API tests passed successfully!"
+        echo "📊 Test suite '${{ matrix.test-suite.name }}' completed"
+
+  test-summary:
+    needs: api-tests
+    runs-on: ubuntu-latest
+    if: always()
+    
+    steps:
+    - name: Download all artifacts
+      uses: actions/download-artifact@v4
+      
+    - name: Generate combined report
+      run: |
+        echo "# 📋 API Test Execution Summary" > test-summary.md
+        echo "" >> test-summary.md
+        echo "**Date:** $(date)" >> test-summary.md
+        echo "**Repository:** ${{ github.repository }}" >> test-summary.md
+        echo "**Branch:** ${{ github.ref_name }}" >> test-summary.md
+        echo "**Commit:** ${{ github.sha }}" >> test-summary.md
+        echo "" >> test-summary.md
+        echo "## 🧪 Test Suites Executed" >> test-summary.md
+        echo "" >> test-summary.md
+        
+        for dir in api-test-reports-*; do
+          if [ -d "$dir" ]; then
+            echo "- ✅ ${dir#api-test-reports-}" >> test-summary.md
+          fi
+        done
+        
+        echo "" >> test-summary.md
+        echo "🔗 **Artifacts:** Available in GitHub Actions artifacts" >> test-summary.md
+        
+        cat test-summary.md
+        
+    - name: Upload combined summary
+      uses: actions/upload-artifact@v4
+      with:
+        name: api-test-summary-${{ github.run_id }}
+        path: test-summary.md
